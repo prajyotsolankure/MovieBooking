@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: cinebook-movie-booking
+    runtime: docker
+    plan: free
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true

@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CineBook — Movies, Events &amp; Ticket Booking</title>
+    <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+<header class="topbar">
+    <div class="container topbar-inner">
+        <div class="brand" onclick="navigateTo('movies')">
+            <div class="brand-mark">CB</div>
+            <div>
+                <div class="brand-name">CineBook</div>
+                <div class="brand-sub">BookMyShow-Style Engine</div>
+            </div>
+        </div>
+
+        <nav class="nav-links" aria-label="Main navigation">
+            <button class="nav-btn active" data-view="movies" onclick="navigateTo('movies')">Movies</button>
+            <button class="nav-btn" data-view="events" onclick="navigateTo('events')">Events</button>
+            <button class="nav-btn" data-view="offers" onclick="navigateTo('offers')">Offers</button>
+            <button class="nav-btn" data-view="watchlist" onclick="navigateTo('watchlist')">Watchlist</button>
+            <button class="nav-btn" data-view="bookings" onclick="navigateTo('bookings')">My Bookings</button>
+            <button class="nav-btn hidden" id="nav-admin-btn" data-view="admin" onclick="navigateTo('admin')">Admin</button>
+            <a class="nav-link-ext" href="/swagger-ui.html" target="_blank" rel="noopener">API Docs ↗</a>
+        </nav>
+
+        <div class="topbar-right">
+            <select id="city-filter" class="select-control select-compact" aria-label="Select city" onchange="onCityChange()">
+                <option value="">All Cities</option>
+            </select>
+            <div class="topbar-actions" id="auth-area"></div>
+        </div>
+    </div>
+</header>
+
+<main class="container main-content">
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <!-- MOVIES CATALOG VIEW -->
+    <section id="view-movies" class="view">
+        <div class="page-header">
+            <div>
+                <h1>Movies &amp; Experiences</h1>
+                <p class="muted">Explore movies by format, language, and theater with atomic seat locking.</p>
+            </div>
+            <div class="segmented-tabs">
+                <button class="seg-btn active" id="tab-now-showing" onclick="setComingSoonFilter(false)">Now Showing</button>
+                <button class="seg-btn" id="tab-coming-soon" onclick="setComingSoonFilter(true)">Coming Soon</button>
+            </div>
+        </div>
+
+        <div class="filter-bar card">
+            <div class="search-box">
+                <input id="search-input" type="search" class="input-control"
+                       placeholder="Search movies, cast, or synopsis..."
+                       oninput="debouncedLoadMovies()">
+            </div>
+            <div class="filter-controls">
+                <select id="genre-filter" class="select-control" onchange="loadMovies()">
+                    <option value="">All Genres</option>
+                </select>
+                <select id="language-filter" class="select-control" onchange="loadMovies()">
+                    <option value="">All Languages</option>
+                </select>
+                <select id="format-filter" class="select-control" onchange="loadMovies()">
+                    <option value="">All Formats</option>
+                    <option value="2D">2D</option>
+                    <option value="3D">3D</option>
+                    <option value="IMAX">IMAX</option>
+                    <option value="4DX">4DX</option>
+                </select>
+                <button class="btn btn-ghost" onclick="resetMovieFilters()">Reset</button>
+            </div>
+        </div>
+
+        <div id="movies-grid" class="movies-grid"></div>
+    </section>
+
+    <!-- SHOWTIMES, SEAT SELECTION & CHECKOUT VIEW -->
+    <section id="view-booking-flow" class="view hidden">
+        <div class="flow-back">
+            <button class="btn btn-ghost btn-sm" onclick="navigateTo('movies')">← Back to Movies</button>
+        </div>
+
+        <div id="selected-movie-banner" class="card movie-banner"></div>
+
+        <div id="showtimes-wrapper" class="showtimes-section">
+            <div class="section-head">
+                <h2>Select Theater &amp; Showtime</h2>
+                <div class="showtime-filters-right">
+                    <select id="showtime-format-filter" class="select-control select-compact" onchange="loadShowtimesForCurrentMovie()">
+                        <option value="">All Formats</option>
+                        <option value="TWO_D">2D</option>
+                        <option value="IMAX">IMAX</option>
+                        <option value="THREE_D">3D</option>
+                        <option value="FOUR_DX">4DX</option>
+                    </select>
+                    <div id="date-pills" class="date-pills"></div>
+                </div>
+            </div>
+            <div id="showtimes-list" class="theaters-list"></div>
+        </div>
+
+        <div id="seat-picker-section" class="seat-picker-layout hidden">
+            <div class="seat-left-col">
+                <div class="card seat-map-card">
+                    <div class="seat-map-header">
+                        <div>
+                            <h3 id="seat-map-title">Select Seats</h3>
+                            <p id="seat-map-subtitle" class="muted"></p>
+                        </div>
+                        <button class="btn btn-ghost btn-sm" onclick="refreshSeatMap()">Refresh Seats</button>
+                    </div>
+
+                    <div class="legend">
+                        <span class="legend-item"><span class="seat-dot available"></span>Available</span>
+                        <span class="legend-item"><span class="seat-dot selected"></span>Selected</span>
+                        <span class="legend-item"><span class="seat-dot locked"></span>Locked</span>
+                        <span class="legend-item"><span class="seat-dot booked"></span>Booked</span>
+                    </div>
+
+                    <div class="screen-indicator">
+                        <div class="screen-arc"></div>
+                        <span>SCREEN THIS WAY</span>
+                    </div>
+
+                    <div id="seat-grid" class="seat-grid"></div>
+                </div>
+
+                <!-- F&B GRAB A BITE PANEL (Shown once seats are locked) -->
+                <div id="snacks-panel" class="card snacks-panel hidden">
+                    <div class="seat-map-header">
+                        <div>
+                            <h3>Grab a Bite!</h3>
+                            <p class="muted">Pre-book theater popcorn, beverages, and combos with your tickets.</p>
+                        </div>
+                    </div>
+                    <div id="snacks-grid" class="snacks-grid"></div>
+                </div>
+            </div>
+
+            <aside class="card summary-card">
+                <h3>Booking Summary</h3>
+                <div id="booking-summary-body"></div>
+            </aside>
+        </div>
+
+        <!-- AUDIENCE REVIEWS SECTION -->
+        <div class="card reviews-panel">
+            <div class="section-head">
+                <h2>Audience Reviews &amp; Ratings</h2>
+            </div>
+            <form id="review-form" class="review-form" onsubmit="handleSubmitReview(event)">
+                <div class="review-form-row">
+                    <select id="review-rating" class="select-control select-compact" aria-label="Rating">
+                        <option value="10">10 ★ Masterpiece</option>
+                        <option value="9" selected>9 ★ Terrific</option>
+                        <option value="8">8 ★ Great</option>
+                        <option value="7">7 ★ Good</option>
+                        <option value="6">6 ★ Decent</option>
+                        <option value="5">5 ★ Average</option>
+                    </select>
+                    <input id="review-comment" class="input-control" maxlength="500"
+                           placeholder="Share what you liked about this movie...">
+                    <button type="submit" class="btn btn-primary btn-sm">Post Review</button>
+                </div>
+            </form>
+            <div id="reviews-list" class="reviews-list"></div>
+        </div>
+    </section>
+
+    <!-- LIVE EVENTS VIEW -->
+    <section id="view-events" class="view hidden">
+        <div class="page-header">
+            <div>
+                <h1>Live Events &amp; Shows</h1>
+                <p class="muted">Concerts, stand-up comedy, sports, and stage theater with instant tier tickets.</p>
+            </div>
+        </div>
+
+        <div class="filter-bar card">
+            <div class="search-box">
+                <input id="event-search" type="search" class="input-control"
+                       placeholder="Search concerts, comedians, venues..."
+                       oninput="debouncedLoadEvents()">
+            </div>
+            <div class="date-pills" id="event-cat-pills">
+                <button class="date-pill active" onclick="setEventCategory('')">All</button>
+                <button class="date-pill" onclick="setEventCategory('CONCERT')">Concerts</button>
+                <button class="date-pill" onclick="setEventCategory('COMEDY')">Comedy</button>
+                <button class="date-pill" onclick="setEventCategory('SPORTS')">Sports</button>
+                <button class="date-pill" onclick="setEventCategory('THEATER')">Theater</button>
+            </div>
+        </div>
+
+        <div id="events-grid" class="movies-grid"></div>
+    </section>
+
+    <!-- OFFERS VIEW -->
+    <section id="view-offers" class="view hidden">
+        <div class="page-header">
+            <div>
+                <h1>Offers &amp; Promo Codes</h1>
+                <p class="muted">Apply these active coupons during checkout to save on movie tickets &amp; snacks.</p>
+            </div>
+        </div>
+        <div id="offers-grid" class="offers-grid"></div>
+    </section>
+
+    <!-- WATCHLIST VIEW -->
+    <section id="view-watchlist" class="view hidden">
+        <div class="page-header">
+            <div>
+                <h1>My Watchlist</h1>
+                <p class="muted">Movies you have saved to watch soon.</p>
+            </div>
+        </div>
+        <div id="watchlist-grid" class="movies-grid"></div>
+    </section>
+
+    <!-- MY BOOKINGS, WALLET & NOTIFICATIONS VIEW -->
+    <section id="view-bookings" class="view hidden">
+        <div class="page-header">
+            <div>
+                <h1>My Bookings &amp; Wallet</h1>
+                <p class="muted">Manage M-Tickets, event passes, wallet balance, and email/SMS confirmations.</p>
+            </div>
+            <button class="btn btn-ghost btn-sm" onclick="loadAccountDashboard()">Refresh</button>
+        </div>
+
+        <div id="wallet-card" class="card wallet-panel"></div>
+
+        <div class="segmented-tabs" style="margin: 18px 0 14px;">
+            <button class="seg-btn active" id="acct-tab-movies" onclick="switchAccountTab('movies')">Movie Tickets</button>
+            <button class="seg-btn" id="acct-tab-events" onclick="switchAccountTab('events')">Event Passes</button>
+            <button class="seg-btn" id="acct-tab-notifs" onclick="switchAccountTab('notifs')">Email &amp; SMS Logs</button>
+        </div>
+
+        <div id="bookings-list" class="bookings-list"></div>
+        <div id="event-bookings-list" class="bookings-list hidden"></div>
+        <div id="notifications-list" class="bookings-list hidden"></div>
+    </section>
+
+    <!-- ADMIN STUDIO VIEW -->
+    <section id="view-admin" class="view hidden">
+        <div class="page-header">
+            <div>
+                <h1>Admin Studio</h1>
+                <p class="muted">Live revenue metrics, movie &amp; showtime scheduling, events, promos, and F&amp;B catalog.</p>
+            </div>
+            <button class="btn btn-ghost btn-sm" onclick="loadAdminDashboard()">Refresh Stats</button>
+        </div>
+
+        <div id="admin-stats-grid" class="stats-grid"></div>
+
+        <div class="admin-forms-grid">
+            <div class="card admin-panel">
+                <h3>Add New Movie</h3>
+                <form id="admin-movie-form" class="form-stack" onsubmit="handleCreateMovie(event)">
+                    <div class="form-row-2">
+                        <div class="field">
+                            <label for="m-title">Title</label>
+                            <input id="m-title" class="input-control" required maxlength="160">
+                        </div>
+                        <div class="field">
+                            <label for="m-genre">Genre</label>
+                            <input id="m-genre" class="input-control" required placeholder="Sci-Fi, Action...">
+                        </div>
+                    </div>
+                    <div class="form-row-3">
+                        <div class="field">
+                            <label for="m-language">Language</label>
+                            <input id="m-language" class="input-control" required placeholder="English">
+                        </div>
+                        <div class="field">
+                            <label for="m-duration">Duration (min)</label>
+                            <input id="m-duration" type="number" min="30" max="400" class="input-control" required value="130">
+                        </div>
+                        <div class="field">
+                            <label for="m-cert">Certification</label>
+                            <select id="m-cert" class="select-control">
+                                <option value="U">U</option>
+                                <option value="UA" selected>UA</option>
+                                <option value="A">A</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-row-3">
+                        <div class="field">
+                            <label for="m-formats">Formats</label>
+                            <input id="m-formats" class="input-control" value="2D, IMAX" placeholder="2D, 3D, IMAX">
+                        </div>
+                        <div class="field">
+                            <label for="m-release">Release Date</label>
+                            <input id="m-release" type="date" class="input-control" required>
+                        </div>
+                        <div class="field">
+                            <label for="m-rating">Rating (0–10)</label>
+                            <input id="m-rating" type="number" step="0.1" min="0" max="10" class="input-control" required value="8.5">
+                        </div>
+                    </div>
+                    <div class="form-row-2">
+                        <div class="field">
+                            <label for="m-cast">Cast</label>
+                            <input id="m-cast" class="input-control" placeholder="Lead actors">
+                        </div>
+                        <div class="field">
+                            <label for="m-director">Director</label>
+                            <input id="m-director" class="input-control" placeholder="Director name">
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label for="m-desc">Synopsis</label>
+                        <textarea id="m-desc" class="input-control" rows="2" required maxlength="1000"></textarea>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Create Movie</button>
+                </form>
+            </div>
+
+            <div class="card admin-panel">
+                <h3>Schedule Showtime</h3>
+                <form id="admin-showtime-form" class="form-stack" onsubmit="handleCreateShowtime(event)">
+                    <div class="field">
+                        <label for="st-movie">Movie</label>
+                        <select id="st-movie" class="select-control" required></select>
+                    </div>
+                    <div class="field">
+                        <label for="st-screen">Theater &amp; Screen</label>
+                        <select id="st-screen" class="select-control" required></select>
+                    </div>
+                    <div class="form-row-3">
+                        <div class="field">
+                            <label for="st-datetime">Date &amp; Time</label>
+                            <input id="st-datetime" type="datetime-local" class="input-control" required>
+                        </div>
+                        <div class="field">
+                            <label for="st-format">Format</label>
+                            <select id="st-format" class="select-control">
+                                <option value="TWO_D">2D</option>
+                                <option value="THREE_D">3D</option>
+                                <option value="IMAX">IMAX</option>
+                                <option value="FOUR_DX">4DX</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label for="st-price">Base Price (₹)</label>
+                            <input id="st-price" type="number" step="10" min="50" class="input-control" required value="280">
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Schedule Showtime</button>
+                </form>
+
+                <hr class="divider">
+                <h3>Create Promo Code</h3>
+                <form id="admin-promo-form" class="form-stack" onsubmit="handleCreatePromo(event)">
+                    <div class="form-row-3">
+                        <div class="field">
+                            <label for="p-code">Code</label>
+                            <input id="p-code" class="input-control" required placeholder="SAVE25">
+                        </div>
+                        <div class="field">
+                            <label for="p-type">Type</label>
+                            <select id="p-type" class="select-control">
+                                <option value="PERCENTAGE">Percentage</option>
+                                <option value="FLAT">Flat ₹</option>
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label for="p-value">Value</label>
+                            <input id="p-value" type="number" min="1" class="input-control" required value="20">
+                        </div>
+                    </div>
+                    <div class="form-row-2">
+                        <div class="field">
+                            <label for="p-title">Title</label>
+                            <input id="p-title" class="input-control" required placeholder="20% Off Tickets">
+                        </div>
+                        <div class="field">
+                            <label for="p-min">Min Order (₹)</label>
+                            <input id="p-min" type="number" min="0" class="input-control" value="250">
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-outline">Add Promo Code</button>
+                </form>
+            </div>
+        </div>
+
+        <div class="card admin-panel">
+            <h3>Scheduled Showtimes</h3>
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                    <tr>
+                        <th>Movie</th>
+                        <th>Theater &amp; Screen</th>
+                        <th>Format</th>
+                        <th>Date &amp; Time</th>
+                        <th>Base Price</th>
+                        <th>Availability</th>
+                        <th>Status</th>
+                        <th>Action</th>
+                    </tr>
+                    </thead>
+                    <tbody id="admin-showtimes-tbody"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+</main>
+
+<!-- AUTH MODAL -->
+<div id="auth-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div class="modal card">
+        <div class="modal-header">
+            <h3 id="auth-modal-title">Sign in to CineBook</h3>
+            <button class="btn-icon" onclick="closeAuthModal()" aria-label="Close">✕</button>
+        </div>
+
+        <div class="auth-tabs">
+            <button id="tab-login" class="auth-tab active" onclick="switchAuthTab('login')">Sign In</button>
+            <button id="tab-register" class="auth-tab" onclick="switchAuthTab('register')">Create Account</button>
+        </div>
+
+        <form id="login-form" class="form-stack" onsubmit="handleLogin(event)">
+            <div class="field">
+                <label for="login-email">Email</label>
+                <input id="login-email" type="email" class="input-control" required placeholder="you@example.com">
+            </div>
+            <div class="field">
+                <label for="login-password">Password</label>
+                <input id="login-password" type="password" class="input-control" required placeholder="••••••••">
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">Sign In</button>
+
+            <div class="demo-credentials">
+                <span class="muted">Quick demo accounts (User has ₹1500 Wallet):</span>
+                <div class="demo-btns">
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="fillDemo('user')">Demo User</button>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="fillDemo('admin')">Demo Admin</button>
+                </div>
+            </div>
+        </form>
+
+        <form id="register-form" class="form-stack hidden" onsubmit="handleRegister(event)">
+            <div class="field">
+                <label for="reg-name">Full Name</label>
+                <input id="reg-name" type="text" class="input-control" required minlength="2" placeholder="Aarav Sharma">
+            </div>
+            <div class="field">
+                <label for="reg-email">Email</label>
+                <input id="reg-email" type="email" class="input-control" required placeholder="you@example.com">
+            </div>
+            <div class="field">
+                <label for="reg-phone">Phone (Optional)</label>
+                <input id="reg-phone" type="tel" class="input-control" placeholder="+91 98000 00000">
+            </div>
+            <div class="field">
+                <label for="reg-password">Password</label>
+                <input id="reg-password" type="password" class="input-control" required minlength="6" placeholder="Min. 6 characters">
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">Create Account</button>
+        </form>
+    </div>
+</div>
+
+<!-- EVENT BOOKING MODAL -->
+<div id="event-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal card" style="max-width: 480px;">
+        <div class="modal-header">
+            <h3 id="event-modal-title">Book Event Tickets</h3>
+            <button class="btn-icon" onclick="closeEventModal()" aria-label="Close">✕</button>
+        </div>
+        <div id="event-modal-body"></div>
+    </div>
+</div>
+
+<!-- M-TICKET MODAL -->
+<div id="ticket-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal card" style="max-width: 440px;">
+        <div class="modal-header">
+            <h3>Digital M-Ticket</h3>
+            <button class="btn-icon" onclick="closeTicketModal()" aria-label="Close">✕</button>
+        </div>
+        <div id="ticket-modal-body"></div>
+    </div>
+</div>
+
+<script src="/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,177 @@
+================================================================================
+CINEBOOK (BOOKMYSHOW CLONE) - TECH STACK & INTERVIEW REFERENCE GUIDE
+================================================================================
+
+Project: CineBook - Movie & Live Event Ticket Booking Platform
+Architecture: Layered Spring Boot REST Backend + Static Web UI
+Build Tool: Apache Maven
+
+--------------------------------------------------------------------------------
+1. CORE LANGUAGE & RUNTIME
+--------------------------------------------------------------------------------
+1) Java 21 (LTS)
+   - What it is used for: Primary backend programming language.
+   - Where & Why:
+     * Uses Java 21 `record` types in `src/main/java/com/moviebooking/dto/` and
+       `ApiErrorResponse.java` for concise, immutable Data Transfer Objects (DTOs).
+     * Uses `BigDecimal` with `RoundingMode.HALF_UP` for exact currency math
+       (ticket prices, seat multipliers, 5% convenience fees, 18% GST, promo
+       discounts, wallet balances, and cancellation refunds).
+     * Uses `java.time` (`Instant`, `LocalDate`, `LocalDateTime`, `LocalTime`)
+       for timezone-safe lock expiry, showtime scheduling, and refund windows.
+
+2) Apache Maven (pom.xml)
+   - What it is used for: Dependency management, compilation, test execution,
+     and packaging the runnable fat JAR (`spring-boot-maven-plugin`).
+
+--------------------------------------------------------------------------------
+2. SPRING BOOT BACKEND STACK (Spring Boot 3.4.3)
+--------------------------------------------------------------------------------
+1) spring-boot-starter-web (Spring MVC + Embedded Tomcat + Jackson)
+   - What it is used for:
+     * Exposes RESTful JSON endpoints under `/api/v1/**` across 11 controllers in
+       `src/main/java/com/moviebooking/controller/`.
+     * Serves the frontend static files (`index.html`, `styles.css`, `app.js`)
+       directly from `src/main/resources/static/`.
+     * Uses Jackson for JSON serialization/deserialization (ISO-8601 dates via
+       `spring.jackson.serialization.write-dates-as-timestamps=false`).
+     * Uses `@RestControllerAdvice` (`GlobalExceptionHandler.java`) to return
+       consistent HTTP error JSON (`400`, `401`, `403`, `404`, `409`, `500`).
+
+2) spring-boot-starter-validation (Jakarta Bean Validation / Hibernate Validator)
+   - What it is used for:
+     * Declarative input validation on request DTOs (`@Valid`) using
+       `@NotBlank`, `@NotNull`, `@NotEmpty`, `@Email`, `@Size`, `@Min`, `@Max`,
+       `@DecimalMin`, `@DecimalMax`, and `@Future`.
+     * Field-level errors are extracted in `GlobalExceptionHandler` and
+       returned in `ApiErrorResponse.fieldErrors`.
+
+3) spring-boot-starter-data-jpa (Spring Data JPA + Hibernate ORM)
+   - What it is used for:
+     * Maps 18 domain entities in `src/main/java/com/moviebooking/entity/` to
+       relational SQL tables without writing boilerplate JDBC code.
+     * Provides repository interfaces in `src/main/java/com/moviebooking/repository/`
+       with derived queries, JPQL `@Query`, pagination (`Pageable`), and
+       bulk `@Modifying` updates.
+     * Manages ACID database transactions (`@Transactional`, `TransactionTemplate`).
+     * Keeps `spring.jpa.open-in-view=false` so database connections are never
+       held open during HTTP view/JSON serialization.
+
+4) spring-boot-starter-security (Spring Security)
+   - What it is used for:
+     * Protects private APIs (`/api/v1/bookings/**`, `/api/v1/wallet/**`,
+       `/api/v1/watchlist/**`, `/api/v1/events/book`) while leaving public
+       discovery endpoints (`GET /api/v1/movies/**`, `/api/v1/showtimes/**`,
+       `/api/v1/events/**`, `/api/v1/offers/**`, `/api/v1/snacks/**`) accessible.
+     * Enforces Role-Based Access Control (RBAC) with `@EnableMethodSecurity` and
+       `@PreAuthorize("hasRole('ADMIN')")` on `AdminController`.
+     * Configures stateless session management (`SessionCreationPolicy.STATELESS`),
+       `BCryptPasswordEncoder` password hashing, and custom 401 JSON responses via
+       `RestAuthenticationEntryPoint`.
+
+5) JJWT 0.12.6 (io.jsonwebtoken: jjwt-api, jjwt-impl, jjwt-jackson)
+   - What it is used for:
+     * Generates and verifies HMAC-SHA256 (`HS256`) signed JSON Web Tokens (JWT)
+       in `JwtService.java`.
+     * `JwtAuthenticationFilter` (`OncePerRequestFilter`) reads the
+       `Authorization: Bearer <token>` header on every request and populates the
+       Spring `SecurityContextHolder`.
+
+6) Spring Scheduling (@EnableScheduling + @Scheduled)
+   - What it is used for:
+     * Enabled in `MovieBookingApplication.java`.
+     * `SeatLockCleanupScheduler.java` runs every 30 seconds (`fixedDelay = 30000`)
+       to automatically expire abandoned `PENDING` bookings and release expired
+       5-minute `LOCKED` seats back to `AVAILABLE`.
+
+7) springdoc-openapi-starter-webmvc-ui (2.8.5)
+   - What it is used for:
+     * Auto-generates OpenAPI 3 specification at `/v3/api-docs` and interactive
+       Swagger UI at `/swagger-ui.html`.
+     * Configured in `OpenApiConfig.java` with a `bearerAuth` security scheme so
+       JWT-protected endpoints can be tested directly from Swagger UI.
+
+8) spring-boot-starter-actuator
+   - What it is used for:
+     * Exposes operational endpoints `/actuator/health`, `/actuator/info`, and
+       `/actuator/metrics` for health checks and monitoring.
+
+--------------------------------------------------------------------------------
+3. DATABASES & SQL / CONCURRENCY CONCEPTS
+--------------------------------------------------------------------------------
+1) H2 Database (com.h2database:h2)
+   - What it is used for:
+     * Default zero-config in-memory SQL database (`jdbc:h2:mem:cinebook`) so
+       the application runs immediately via `mvn spring-boot:run`.
+     * Includes H2 Web Console at `/h2-console` for inspecting tables and SQL.
+     * Also powers isolated test execution (`jdbc:h2:mem:cinebook_test`) under
+       the `test` profile (`src/test/resources/application-test.properties`).
+
+2) MySQL 8 (com.mysql:mysql-connector-j)
+   - What it is used for:
+     * Production-ready persistent relational database activated with
+       `--spring.profiles.active=mysql` (`application-mysql.properties`).
+
+3) Key SQL & JPA Engineering Techniques Used:
+   - Relational Modeling:
+     * 1-to-Many (`Theater -> Screen -> Seat`, `Showtime -> ShowSeat`,
+       `LiveEvent -> EventTicketTier`, `Booking -> BookingSeat / BookingSnack`)
+     * 1-to-1 (`Booking <-> Payment`)
+     * Unique constraints (`users.email`, `(screen_id, seatCode)`,
+       `(showtime_id, seat_id)`, `(movie_id, user_id)` reviews & watchlist).
+     * B-tree indexes (`@Index`) on frequently queried columns (`movie_id +
+       showDateTime`, `status + lockExpiresAt`, `user_id + createdAt`, `code`).
+   - Pessimistic Row Locking (`LockModeType.PESSIMISTIC_WRITE` -> SQL `FOR UPDATE`):
+     * Used in `ShowSeatRepository` to prevent two concurrent users from locking
+       the same seat. Seat IDs are sorted in ascending order (`ORDER BY ss.id ASC`)
+       before locking to prevent database deadlocks.
+     * Used in `UserRepository` (atomic wallet debit/refund),
+       `PromoCodeRepository` (atomic promo usage limit check/increment), and
+       `EventTicketTierRepository` (atomic event ticket capacity decrement).
+   - Optimistic Locking (`@Version`):
+     * Added to `ShowSeat`, `Showtime`, `PromoCode`, and `EventTicketTier` as an
+       additional guard against concurrent stale updates.
+   - N+1 Query Prevention:
+     * Uses `JOIN FETCH` in `BookingRepository`, `ShowtimeRepository`,
+       `ShowSeatRepository`, `LiveEventRepository`, and `MovieReviewRepository`
+       to load parent/child data in a single SQL join.
+   - Bulk Updates & Aggregations:
+     * `@Modifying` bulk `UPDATE` for releasing expired seat locks.
+     * SQL `COUNT` and `COALESCE(SUM(...), 0)` queries for live seat counts and
+       `AdminService` revenue/occupancy metrics.
+
+--------------------------------------------------------------------------------
+4. FRONTEND TECH STACK (Served by Spring Boot)
+--------------------------------------------------------------------------------
+1) HTML5 (`src/main/resources/static/index.html`)
+   - Semantic layout for Movies, Events, Offers, Watchlist, My Bookings & Wallet,
+     Admin Studio, and modals (Auth, Event Booking, Digital M-Ticket).
+
+2) CSS3 (`src/main/resources/static/css/styles.css`)
+   - Responsive CSS Grid & Flexbox layout, CSS custom properties (design tokens),
+     interactive tiered seat map styling (Available, Selected, Locked, Booked),
+     and clean M-Ticket stub styling—zero external CSS framework dependencies.
+
+3) Vanilla JavaScript ES6+ (`src/main/resources/static/js/app.js`)
+   - Fetch API wrapper (`api()`) attaching the JWT Bearer token from
+     `localStorage`.
+   - Manages client-side view switching, debounced search/filtering, interactive
+     seat selection, live 5-minute lock countdown timer, F&B snack quantity
+     updates, promo code validation preview, and wallet/ticket modals.
+
+--------------------------------------------------------------------------------
+5. TESTING STACK
+--------------------------------------------------------------------------------
+1) spring-boot-starter-test (JUnit 5 + AssertJ + Spring Test + MockMvc)
+   & spring-security-test
+   - What it is used for:
+     * `BookingFlowIntegrationTest.java`: End-to-end MockMvc REST tests covering
+       JWT auth, 401/403 RBAC, catalog setup, seat lock conflict (409), payment
+       confirmation, cancellation/refund, and seat re-locking.
+     * `BookMyShowFeaturesIntegrationTest.java`: End-to-end MockMvc tests for
+       wallet top-up/debit/refund, F&B snacks, promo discounts, reviews,
+       watchlists, notification logs, and live event bookings.
+     * `ConcurrentSeatLockTest.java`: Multi-threaded test using
+       `ExecutorService` and `CountDownLatch` (8 threads racing for the same
+       seat) proving only 1 succeeds and 7 fail.
+================================================================================
